@@ -189,6 +189,13 @@ main{padding:26px 30px 120px;max-width:1180px;width:100%}
 .alert.on{transform:none;visibility:visible}
 .alert b{font-size:15px}.alert span{font-size:13.5px;color:#444}
 .loading{padding:40px;text-align:center;color:var(--mut)}
+.crop{position:fixed;inset:0;z-index:70;background:rgba(10,12,25,.72);display:grid;place-items:center;padding:12px}
+.cbox{background:#fff;border-radius:18px;padding:14px 16px 16px;width:min(460px,100%);max-height:100%;overflow:auto}
+.cbox .sh{display:flex;align-items:center;margin-bottom:6px}.cbox .sh h3{margin:0;flex:1;font-size:17px}
+.cvp{position:relative;overflow:hidden;background:#fff;border:2px solid var(--ink);border-radius:10px;margin:0 auto;touch-action:none;cursor:grab;background-image:linear-gradient(45deg,#eee 25%,transparent 25%,transparent 75%,#eee 75%),linear-gradient(45deg,#eee 25%,#fff 25%,#fff 75%,#eee 75%);background-size:16px 16px;background-position:0 0,8px 8px}
+.cvp img{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;user-select:none;-webkit-user-drag:none;pointer-events:none}
+#czoom{width:100%;margin:12px 0 0;accent-color:var(--red)}
+.cf{display:flex;gap:10px;margin-top:14px}.cf .btn{flex:1;white-space:normal}
 .bell{position:relative;border:0;background:none;width:40px;height:40px;display:grid;place-items:center;border-radius:50%}
 .bell .bd{position:absolute;top:3px;right:2px;background:var(--red);color:#fff;border-radius:999px;font-size:10.5px;min-width:17px;height:17px;display:grid;place-items:center;padding:0 4px;font-weight:700}
 
@@ -258,6 +265,14 @@ main{padding:26px 30px 120px;max-width:1180px;width:100%}
 
 <div class="ov" id="ov"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+<div class="crop" id="crop" hidden><div class="cbox">
+ <div class="sh"><h3>Recadrer la photo</h3><button class="x" data-c="cancel" aria-label="Annuler">×</button></div>
+ <p class="hint" style="margin:0 0 10px">Déplacez la photo avec le doigt. Agrandissez avec le curseur ou en écartant deux doigts.</p>
+ <div class="cvp" id="cvp"><img id="cimg" alt="" draggable="false"></div>
+ <input type="range" id="czoom" min="0" max="100" value="0" aria-label="Zoom">
+ <div class="chips" id="cas" style="justify-content:center;margin:10px 0 0"><button class="chip on" data-ar="1">Carré</button><button class="chip" data-ar="1.3333">Paysage</button><button class="chip" data-ar="0.75">Portrait</button></div>
+ <div class="cf"><button class="btn ghost" data-c="orig">Garder la photo entière</button><button class="btn red" data-c="ok">Valider</button></div>
+</div></div>
 <div class="toast" id="toast"></div>
 <div class="alert" id="alert"></div>
 
@@ -589,11 +604,33 @@ async function busy(sel,fn){const b=typeof sel==='string'?$(sel):sel;const t=b&&
 
 /* ---------- photos ---------- */
 function shrink(file,max=1200){return new Promise((res,rej)=>{const r=new FileReader();r.onerror=rej;r.onload=()=>{const im=new Image();im.onerror=()=>rej(new Error('Image illisible'));im.onload=()=>{const s=Math.min(1,max/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);c.toBlob(b=>b?res(b):rej(new Error('Image illisible')),'image/jpeg',.85)};im.src=r.result};r.readAsDataURL(file)})}
+/* recadrage avant envoi */
+function cropDialog(file){return new Promise((res)=>{const box=$('#crop'),vp=$('#cvp'),im=$('#cimg'),zm=$('#czoom');const url=URL.createObjectURL(file);
+ let iw=0,ih=0,W=0,H=0,s=1,x=0,y=0,smin=1,smax=4,ar=1;const pts=new Map();let pd=0,ps=1;
+ const clamp=()=>{const w=iw*s,h=ih*s;x=w>=W?Math.min(0,Math.max(W-w,x)):(W-w)/2;y=h>=H?Math.min(0,Math.max(H-h,y)):(H-h)/2;im.style.transform=`translate(${x}px,${y}px) scale(${s})`};
+ const setS=(ns,cx=W/2,cy=H/2)=>{ns=Math.min(smax,Math.max(smin,ns));x=cx-(cx-x)*ns/s;y=cy-(cy-y)*ns/s;s=ns;zm.value=Math.round(100*Math.log(s/smin)/Math.log(smax/smin));clamp()};
+ const layout=()=>{W=Math.min(vp.parentElement.clientWidth-36,420,ar>=1?420:300);H=Math.round(W/ar);const mh=Math.max(200,innerHeight-330);if(H>mh){H=mh;W=Math.round(H*ar)}vp.style.width=W+'px';vp.style.height=H+'px';smin=Math.min(W/iw,H/ih);const cover=Math.max(W/iw,H/ih);smax=cover*5;s=cover;x=(W-iw*s)/2;y=(H-ih*s)/2;setS(cover)};
+ const done=v=>{box.hidden=true;URL.revokeObjectURL(url);box.onclick=null;zm.oninput=null;vp.onpointerdown=vp.onpointermove=vp.onpointerup=vp.onpointercancel=vp.onwheel=null;res(v)};
+ im.onerror=()=>done('orig');
+ im.onload=()=>{iw=im.naturalWidth;ih=im.naturalHeight;box.hidden=false;$$('#cas .chip').forEach(c=>c.classList.toggle('on',c.dataset.ar==='1'));ar=1;layout()};
+ im.src=url;
+ zm.oninput=()=>setS(smin*Math.pow(smax/smin,zm.value/100));
+ vp.onpointerdown=e=>{vp.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);if(pts.size===2){const [a,b]=[...pts.values()];pd=Math.hypot(a[0]-b[0],a[1]-b[1]);ps=s}};
+ vp.onpointermove=e=>{if(!pts.has(e.pointerId))return;const p=pts.get(e.pointerId);if(pts.size===1){x+=e.clientX-p[0];y+=e.clientY-p[1];clamp()}pts.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pts.size===2&&pd){const [a,b]=[...pts.values()];const r=vp.getBoundingClientRect();setS(ps*Math.hypot(a[0]-b[0],a[1]-b[1])/pd,(a[0]+b[0])/2-r.left,(a[1]+b[1])/2-r.top)}};
+ vp.onpointerup=vp.onpointercancel=e=>{pts.delete(e.pointerId);pd=0};
+ vp.onwheel=e=>{e.preventDefault();const r=vp.getBoundingClientRect();setS(s*(e.deltaY<0?1.1:0.9),e.clientX-r.left,e.clientY-r.top)};
+ box.onclick=e=>{const b=e.target.closest('button');if(!b)return;e.stopPropagation();
+  if(b.dataset.ar){ar=+b.dataset.ar;$$('#cas .chip').forEach(c=>c.classList.toggle('on',c===b));layout();return}
+  if(b.dataset.c==='cancel')return done(null);if(b.dataset.c==='orig')return done('orig');
+  if(b.dataset.c==='ok'){const r=Math.min(1200/Math.max(W,H),1/s);const cw=Math.round(W*r),ch=Math.round(H*r);const c=document.createElement('canvas');c.width=cw;c.height=ch;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,cw,ch);g.imageSmoothingQuality='high';g.drawImage(im,x*r,y*r,iw*s*r,ih*s*r);c.toBlob(bl=>done(bl||'orig'),'image/jpeg',.88)}};
+})}
+async function pickPhoto(file,folder){const r=await cropDialog(file);if(r===null)return null;const b=r==='orig'?await shrink(file):r;return db.upload(`${folder}/${Date.now()}-${Math.random().toString(36).slice(2,7)}.jpg`,b)}
 async function uploadPhoto(file,folder){const b=await shrink(file);return db.upload(`${folder}/${Date.now()}-${Math.random().toString(36).slice(2,7)}.jpg`,b)}
 
 /* ---------- actions ---------- */
 document.addEventListener('click',async e=>{
- const t=e.target.closest('button,[data-goto],a');if(!t||!$('#login').hidden)return;
+ const t=e.target.closest('button,[data-goto],a');if(!t||!$('#login').hidden||e.target.closest('#crop'))return;
  const a=t.dataset;
  if(a.goto){go(a.goto);return}
  if(a.act==='close'){closeSheet();return}
@@ -639,8 +676,8 @@ document.addEventListener('change',async e=>{
  if(t.dataset.price){const id=t.dataset.price;const it=D.items.find(i=>i.id===id);const v=t.value.trim()===''?null:Math.max(0,parseInt(t.value,10)||0);if(v===it.price)return;const w=t.closest('.pin');
   try{const r=await db.update('items','id',id,{price:v});Object.assign(it,r);w.classList.add('saved');toast(v?`${it.name} : ${fmt(v)} / jour`:`${it.name} : prix sur demande`);setTimeout(()=>w.classList.remove('saved'),1800)}catch(err){toast('Erreur : '+frErr(err.message));t.value=it.price??''}return}
  if(t.dataset.cbname){const c=D.combos.find(x=>x.id===+t.dataset.cbname);try{const r=await db.update('combos','id',c.id,{name:t.value.trim()});Object.assign(c,r);toast('Nom enregistré')}catch(err){toast('Erreur : '+frErr(err.message))}return}
- if((t.id==='fimg'||t.id==='fcam')&&t.files[0]){const pv=$('#pv');pv.innerHTML='Envoi…';try{const folder=$('#itf')?'items':'news';const url=await uploadPhoto(t.files[0],folder);$('#f_img').value=url;pv.innerHTML=`<img src="${esc(url)}" alt="">`;toast('Photo prête : pensez à enregistrer')}catch(err){pv.innerHTML='Erreur';toast('Envoi impossible : '+frErr(err.message))}return}
- if((t.id==='cbadd'||t.id==='cbcam')&&t.files.length){const files=[...t.files];toast(`Envoi de ${files.length} photo${files.length>1?'s':''}…`);let n=0;for(const f of files){try{const url=await uploadPhoto(f,'combos');const r=await db.insert('combos',{img:url,name:'',visible:true,sort:D.combos.length});D.combos.push(r);n++}catch(err){toast('Une photo n\'a pas pu être envoyée')}}render();toast(`${n} photo${n>1?'s':''} ajoutée${n>1?'s':''}`);return}
+ if((t.id==='fimg'||t.id==='fcam')&&t.files[0]){const pv=$('#pv'),old=pv.innerHTML,file=t.files[0];t.value='';try{const folder=$('#itf')?'items':'news';const pr=pickPhoto(file,folder);const url=await pr;if(url===null){pv.innerHTML=old;return}$('#f_img').value=url;pv.innerHTML=`<img src="${esc(url)}" alt="">`;toast('Photo prête : pensez à enregistrer')}catch(err){pv.innerHTML='Erreur';toast('Envoi impossible : '+frErr(err.message))}return}
+ if((t.id==='cbadd'||t.id==='cbcam')&&t.files.length){const files=[...t.files];t.value='';if(files.length>1)toast(`Envoi de ${files.length} photo${files.length>1?'s':''}…`);let n=0;for(const f of files){try{const url=files.length===1?await pickPhoto(f,'combos'):await uploadPhoto(f,'combos');if(url===null)continue;const r=await db.insert('combos',{img:url,name:'',visible:true,sort:D.combos.length});D.combos.push(r);n++}catch(err){toast('Une photo n\'a pas pu être envoyée')}}render();toast(`${n} photo${n>1?'s':''} ajoutée${n>1?'s':''}`);return}
 });
 document.addEventListener('input',e=>{if(e.target.id==='iq'){iq=e.target.value;ilim=60;clearTimeout(drawItems.t);drawItems.t=setTimeout(drawItems,150)}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.dataset&&e.target.dataset.price){e.preventDefault();e.target.blur()}if(e.key==='Escape')closeSheet()});
